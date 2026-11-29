@@ -336,7 +336,7 @@ message ReadRuntimePackFileRequest {
   string path = 3 [(buf.validate.field).string = {min_len: 1, max_len: 1024}];
 }
 
-// IssueAppIdentityTokenRequest 由已登录用户的浏览器为一个 Web 应用申请身份令牌。
+// IssueAppIdentityTokenRequest 由已登录用户的浏览器为一个 Web 应用申请身份令牌（ADR-0093）。
 message IssueAppIdentityTokenRequest {
   // app_id 是令牌受众应用。
   string app_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 200}];
@@ -392,6 +392,51 @@ message GetAppUserRequest {
   int64 tenant_id = 3 [(buf.validate.field).int64 = {gt: 0}];
 }
 
+// GetAppAccessRequest 查询用户在本应用内的功能权限、数据范围和主体展开（ADR-0094）。
+message GetAppAccessRequest {
+  // app_id 必须与应用令牌或浏览器所在应用一致。
+  string app_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 200}];
+  int64 user_id = 2 [(buf.validate.field).int64 = {gt: 0}];
+  // 应用后端必须提供；浏览器会话忽略该字段，使用当前会话租户。
+  int64 tenant_id = 3 [(buf.validate.field).int64 = {gte: 0}];
+}
+
+// BatchGetAppAccessRequest 一次查询最多 100 位用户的应用权限，只接受应用令牌。
+message BatchGetAppAccessRequest {
+  string app_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 200}];
+  int64 tenant_id = 2 [(buf.validate.field).int64 = {gt: 0}];
+  repeated int64 user_ids = 3 [(buf.validate.field).repeated = {min_items: 1, max_items: 100, unique: true, items: {int64: {gt: 0}}}];
+}
+
+// BatchGetAppAccessResponse 按请求顺序返回；不是本租户有效成员的用户不出现。
+message BatchGetAppAccessResponse {
+  repeated AppAccess items = 1;
+}
+
+// AppDataScope 是一个数据范围权限点的计算结果（ADR-0094 §5.4）。
+// all 且 all_except_org_ids 为空：全部数据；all 且 all_except_org_ids 非空：除这些组织外的全部数据
+// （含没有归属组织的数据）；其余：self 与 org_ids 的并集。
+message AppDataScope {
+  bool all = 1;
+  bool self = 2;
+  repeated int64 org_ids = 3;
+  repeated int64 all_except_org_ids = 4;
+}
+
+// AppAccess 是用户在某租户、本应用内的权限结果。64 位 ID 在 JSON 中为字符串。
+message AppAccess {
+  int64 user_id = 1;
+  int64 tenant_id = 2;
+  // permissions 是应用 manifest 中的权限点短键，按字典序排列。
+  repeated string permissions = 3;
+  // scopes 只包含用户拥有的数据范围权限点。
+  map<string, AppDataScope> scopes = 4;
+  // principals 是主体展开：user:N、org:N、org:N/*、group:N、tenant、role:N。
+  repeated string principals = 5;
+  // revision 是计算所用的授权修订号。
+  int64 revision = 6;
+}
+
 // AppUser 是平台用户的当前资料和其在指定租户中的角色。
 message AppUser {
   // 平台用户 ID。
@@ -412,6 +457,238 @@ message AppUser {
   string department = 8;
   // 工号，可能为空。
   string employee_number = 9;
+  // 所属组织，主组织在前（ADR-0094 §3.1）。授权应以组织树为准，不使用 department。
+  repeated AppOrganizationRef organizations = 10;
+  // 所属用户组。
+  repeated AppGroupRef groups = 11;
+  // 本租户内职务。
+  string title = 12;
+}
+
+// AppOrganizationRef 是用户所属的一个组织。
+message AppOrganizationRef {
+  int64 id = 1;
+  string name = 2;
+  // primary 表示用户的主组织。
+  bool primary = 3;
+}
+
+// AppGroupRef 是用户所属的一个用户组。
+message AppGroupRef {
+  int64 id = 1;
+  string name = 2;
+}
+
+// ---------- 组织目录（ADR-0094 §8.2）：需要 manifest 声明 permissions.directory 且未被平台关闭 ----------
+
+// AppDirectoryLead 是组织负责人。
+message AppDirectoryLead {
+  int64 user_id = 1;
+  string name = 2;
+}
+
+// AppDirectoryOrganization 是目录中的一个组织；组织树按 parent_id 组装，根组织 parent_id 为 0。
+message AppDirectoryOrganization {
+  int64 id = 1;
+  int64 parent_id = 2;
+  string name = 3;
+  repeated AppDirectoryLead leads = 4;
+}
+
+// AppDirectoryUser 是目录中的一个有效成员。
+message AppDirectoryUser {
+  int64 user_id = 1;
+  string name = 2;
+  string email = 3;
+  string avatar_url = 4;
+  // 本租户内职务。
+  string title = 5;
+  // can_use_app 表示该成员当前能否使用本应用。
+  bool can_use_app = 6;
+  // 所属组织，主组织在前。
+  repeated AppOrganizationRef organizations = 7;
+}
+
+// AppDirectoryUserPage 是成员分页结果。
+message AppDirectoryUserPage {
+  repeated AppDirectoryUser users = 1;
+  int64 total = 2;
+}
+
+// ListAppDirectoryOrganizationsRequest 读取租户全部组织（平铺）。
+message ListAppDirectoryOrganizationsRequest {
+  string app_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 200}];
+  // 应用后端必须提供；浏览器会话忽略该字段，使用当前会话租户。
+  int64 tenant_id = 2 [(buf.validate.field).int64 = {gte: 0}];
+}
+
+// ListAppDirectoryOrganizationsResponse 返回全部组织。
+message ListAppDirectoryOrganizationsResponse {
+  repeated AppDirectoryOrganization organizations = 1;
+}
+
+// ListAppDirectoryOrganizationMembersRequest 分页读取组织成员；recursive 时包含全部下级组织成员。
+message ListAppDirectoryOrganizationMembersRequest {
+  string app_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 200}];
+  int64 tenant_id = 2 [(buf.validate.field).int64 = {gte: 0}];
+  int64 organization_id = 3 [(buf.validate.field).int64 = {gt: 0}];
+  bool recursive = 4;
+  int32 page = 5 [(buf.validate.field).int32 = {gte: 0}];
+  int32 page_size = 6 [(buf.validate.field).int32 = {gte: 0, lte: 100}];
+}
+
+// AppDirectoryGroup 是目录中的一个用户组。
+message AppDirectoryGroup {
+  int64 id = 1;
+  string name = 2;
+  int64 member_count = 3;
+}
+
+// ListAppDirectoryGroupsRequest 分页读取用户组，可按名称筛选。
+message ListAppDirectoryGroupsRequest {
+  string app_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 200}];
+  int64 tenant_id = 2 [(buf.validate.field).int64 = {gte: 0}];
+  string query = 3 [(buf.validate.field).string.max_len = 100];
+  int32 page = 4 [(buf.validate.field).int32 = {gte: 0}];
+  int32 page_size = 5 [(buf.validate.field).int32 = {gte: 0, lte: 100}];
+}
+
+// ListAppDirectoryGroupsResponse 是用户组分页结果。
+message ListAppDirectoryGroupsResponse {
+  repeated AppDirectoryGroup groups = 1;
+  int64 total = 2;
+}
+
+// ListAppDirectoryGroupMembersRequest 分页读取用户组的有效成员。
+message ListAppDirectoryGroupMembersRequest {
+  string app_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 200}];
+  int64 tenant_id = 2 [(buf.validate.field).int64 = {gte: 0}];
+  int64 group_id = 3 [(buf.validate.field).int64 = {gt: 0}];
+  int32 page = 4 [(buf.validate.field).int32 = {gte: 0}];
+  int32 page_size = 5 [(buf.validate.field).int32 = {gte: 0, lte: 100}];
+}
+
+// SearchAppDirectoryRequest 按名称混合搜索用户、组织和用户组。
+message SearchAppDirectoryRequest {
+  string app_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 200}];
+  int64 tenant_id = 2 [(buf.validate.field).int64 = {gte: 0}];
+  string q = 3 [(buf.validate.field).string = {min_len: 1, max_len: 100}];
+  // types 为空表示 user、org、group 全部；其它值无效。
+  repeated string types = 4 [(buf.validate.field).repeated = {max_items: 3, items: {string: {in: ["user", "org", "group"]}}}];
+  // 每类最多返回的条数，默认 20，最大 50。
+  int32 limit = 5 [(buf.validate.field).int32 = {gte: 0, lte: 50}];
+}
+
+// AppDirectoryEntry 是搜索结果或主体描述中的一项。
+message AppDirectoryEntry {
+  // principal 是主体写法（§6.2），组织返回不含下级的 org:N。
+  string principal = 1;
+  // type 是 user、org、group、tenant、role 或 app。
+  string type = 2;
+  // id 是主体 ID；tenant 为租户 ID，app 为应用 ID。
+  string id = 3;
+  string name = 4;
+  // description 是补充信息：用户为邮箱，组织为路径，用户组为人数。
+  string description = 5;
+}
+
+// SearchAppDirectoryResponse 返回混合搜索结果，按类型分组排列。
+message SearchAppDirectoryResponse {
+  repeated AppDirectoryEntry items = 1;
+}
+
+// ListAppUserLeadsRequest 读取用户的负责人链（§3.3）。
+message ListAppUserLeadsRequest {
+  string app_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 200}];
+  int64 tenant_id = 2 [(buf.validate.field).int64 = {gte: 0}];
+  int64 user_id = 3 [(buf.validate.field).int64 = {gt: 0}];
+  // levels 默认 1，最大 10。
+  int32 levels = 4 [(buf.validate.field).int32 = {gte: 0, lte: 10}];
+}
+
+// AppLeadLevel 是负责人链的一级。
+message AppLeadLevel {
+  // level 从 1 开始。
+  int32 level = 1;
+  // organization_id 是这一级负责人所在的组织。
+  int64 organization_id = 2;
+  repeated AppDirectoryUser users = 3;
+}
+
+// ListAppUserLeadsResponse 从近到远返回负责人链；用户没有组织时为空。
+message ListAppUserLeadsResponse {
+  repeated AppLeadLevel levels = 1;
+}
+
+// ListAppUserSubordinatesRequest 读取用户担任负责人的组织的成员（§3.3）。
+message ListAppUserSubordinatesRequest {
+  string app_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 200}];
+  int64 tenant_id = 2 [(buf.validate.field).int64 = {gte: 0}];
+  int64 user_id = 3 [(buf.validate.field).int64 = {gt: 0}];
+  bool recursive = 4;
+}
+
+// DescribeAppPrincipalsRequest 把主体解析为显示名，一次最多 200 个。
+message DescribeAppPrincipalsRequest {
+  string app_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 200}];
+  int64 tenant_id = 2 [(buf.validate.field).int64 = {gte: 0}];
+  repeated string principals = 3 [(buf.validate.field).repeated = {min_items: 1, max_items: 200, items: {string: {min_len: 1, max_len: 220}}}];
+}
+
+// AppPrincipalDescription 是一个主体的解析结果。
+message AppPrincipalDescription {
+  // principal 原样返回请求中的写法。
+  string principal = 1;
+  // valid 为 false 表示写法无效、主体不存在或不属于本租户；此时只有 principal 有值。
+  bool valid = 2;
+  string type = 3;
+  string id = 4;
+  string name = 5;
+  // include_children 表示 org:N/*。
+  bool include_children = 6;
+}
+
+// DescribeAppPrincipalsResponse 按请求顺序返回。
+message DescribeAppPrincipalsResponse {
+  repeated AppPrincipalDescription items = 1;
+}
+
+// ListAppDirectoryEventsRequest 按游标拉取组织目录变更事件（§8.3）。
+message ListAppDirectoryEventsRequest {
+  string app_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 200}];
+  int64 tenant_id = 2 [(buf.validate.field).int64 = {gt: 0}];
+  // after 是上次返回的 next_cursor；为空表示从保留期内最早的事件开始。
+  string after = 3 [(buf.validate.field).string.max_len = 32];
+  // limit 默认 100，最大 500。
+  int32 limit = 4 [(buf.validate.field).int32 = {gte: 0, lte: 500}];
+}
+
+// AppDirectoryEvent 是一条目录变更。kind 取值：
+// member.added、member.removed、member.disabled、member.enabled、member.organizations_changed、
+// organization.created、organization.deleted、organization.moved、organization.leads_changed、
+// group.members_changed、group.deleted。
+message AppDirectoryEvent {
+  string id = 1;
+  string kind = 2;
+  int64 user_id = 3;
+  int64 organization_id = 4;
+  int64 group_id = 5;
+  // organization_ids 是成员变化后的所属组织（member.organizations_changed）。
+  repeated int64 organization_ids = 6;
+  // user_ids 是变化后的负责人（organization.leads_changed）或新增成员（group.members_changed）。
+  repeated int64 user_ids = 7;
+  // removed_user_ids 是移出的成员（group.members_changed）。
+  repeated int64 removed_user_ids = 8;
+  // from_parent_id 与 to_parent_id 用于 organization.created（只有 to）和 organization.moved。
+  int64 from_parent_id = 9;
+  int64 to_parent_id = 10;
+  string created_at = 11;
+}
+
+// ListAppDirectoryEventsResponse 按发生顺序返回；没有新事件时 next_cursor 等于请求的 after。
+message ListAppDirectoryEventsResponse {
+  repeated AppDirectoryEvent events = 1;
+  string next_cursor = 2;
 }
 
 // GetBrowserSDKRequest 是读取平台内置浏览器 SDK 的空请求。
@@ -475,6 +752,62 @@ service RuntimeService {
   // GetAppUser 返回可使用本应用的用户当前资料；只接受本应用的应用令牌。
   rpc GetAppUser(GetAppUserRequest) returns (AppUser) {
     option (google.api.http) = {get: "/api/runtime/v1/apps/{app_id}/users/{user_id}"};
+  }
+
+  // GetAppAccess 返回用户在本应用内的功能权限、数据范围和主体展开（ADR-0094）。
+  // 应用后端使用应用令牌并提供 tenant_id；浏览器只能查询当前会话用户。
+  rpc GetAppAccess(GetAppAccessRequest) returns (AppAccess) {
+    option (google.api.http) = {get: "/api/runtime/v1/apps/{app_id}/users/{user_id}/access"};
+  }
+
+  // BatchGetAppAccess 批量返回应用权限，只接受本应用的应用令牌。
+  rpc BatchGetAppAccess(BatchGetAppAccessRequest) returns (BatchGetAppAccessResponse) {
+    option (google.api.http) = {post: "/api/runtime/v1/apps/{app_id}/access:batch", body: "*"};
+  }
+
+  // ListAppDirectoryOrganizations 返回租户全部组织（需要目录访问）。
+  rpc ListAppDirectoryOrganizations(ListAppDirectoryOrganizationsRequest) returns (ListAppDirectoryOrganizationsResponse) {
+    option (google.api.http) = {get: "/api/runtime/v1/apps/{app_id}/directory/organizations"};
+  }
+
+  // ListAppDirectoryOrganizationMembers 分页返回组织成员（需要目录访问）。
+  rpc ListAppDirectoryOrganizationMembers(ListAppDirectoryOrganizationMembersRequest) returns (AppDirectoryUserPage) {
+    option (google.api.http) = {get: "/api/runtime/v1/apps/{app_id}/directory/organizations/{organization_id}/members"};
+  }
+
+  // ListAppDirectoryGroups 分页返回用户组（需要目录访问）。
+  rpc ListAppDirectoryGroups(ListAppDirectoryGroupsRequest) returns (ListAppDirectoryGroupsResponse) {
+    option (google.api.http) = {get: "/api/runtime/v1/apps/{app_id}/directory/groups"};
+  }
+
+  // ListAppDirectoryGroupMembers 分页返回用户组成员（需要目录访问）。
+  rpc ListAppDirectoryGroupMembers(ListAppDirectoryGroupMembersRequest) returns (AppDirectoryUserPage) {
+    option (google.api.http) = {get: "/api/runtime/v1/apps/{app_id}/directory/groups/{group_id}/members"};
+  }
+
+  // SearchAppDirectory 混合搜索用户、组织和用户组（需要目录访问）。
+  rpc SearchAppDirectory(SearchAppDirectoryRequest) returns (SearchAppDirectoryResponse) {
+    option (google.api.http) = {get: "/api/runtime/v1/apps/{app_id}/directory/search"};
+  }
+
+  // ListAppUserLeads 返回用户的负责人链（需要目录访问）。
+  rpc ListAppUserLeads(ListAppUserLeadsRequest) returns (ListAppUserLeadsResponse) {
+    option (google.api.http) = {get: "/api/runtime/v1/apps/{app_id}/users/{user_id}/leads"};
+  }
+
+  // ListAppUserSubordinates 返回用户的下属（需要目录访问）。
+  rpc ListAppUserSubordinates(ListAppUserSubordinatesRequest) returns (AppDirectoryUserPage) {
+    option (google.api.http) = {get: "/api/runtime/v1/apps/{app_id}/users/{user_id}/subordinates"};
+  }
+
+  // DescribeAppPrincipals 把主体解析为显示名（需要目录访问）。
+  rpc DescribeAppPrincipals(DescribeAppPrincipalsRequest) returns (DescribeAppPrincipalsResponse) {
+    option (google.api.http) = {post: "/api/runtime/v1/apps/{app_id}/directory/describe", body: "*"};
+  }
+
+  // ListAppDirectoryEvents 按游标返回目录变更事件，只接受应用令牌（需要目录访问）。
+  rpc ListAppDirectoryEvents(ListAppDirectoryEventsRequest) returns (ListAppDirectoryEventsResponse) {
+    option (google.api.http) = {get: "/api/runtime/v1/apps/{app_id}/directory/events"};
   }
 
   // GetBrowserSDK 返回平台当前版本的浏览器运行时实现。

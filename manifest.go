@@ -211,6 +211,8 @@ type Manifest struct {
 	Models       map[string]ModelSlot       `yaml:"models" json:"models"`
 	Services     map[string]ManifestService `yaml:"services" json:"services"`
 	Provides     Provides                   `yaml:"provides,omitempty" json:"provides,omitempty"`
+	// Permissions 是应用自身的功能权限、预置角色和目录访问声明（ADR-0094）。
+	Permissions Permissions `yaml:"permissions,omitempty" json:"permissions,omitempty"`
 }
 
 // ComposeService 只包含确定性校验所需字段；未知字段保留在原始 map 中，Agent 可原样写出 Compose 模板。
@@ -244,6 +246,7 @@ type manifestForDecode struct {
 	Models             *map[string]ModelSlot       `yaml:"models"`
 	Services           *map[string]ManifestService `yaml:"services"`
 	Provides           *Provides                   `yaml:"provides"`
+	Permissions        *Permissions                `yaml:"permissions"`
 	PrimaryService     *string                     `yaml:"primary_service"`
 	ContainerPort      *int                        `yaml:"container_port"`
 	Endpoints          *[]ServiceEndpoint          `yaml:"endpoints"`
@@ -297,6 +300,9 @@ func (m *Manifest) UnmarshalYAML(value *yaml.Node) error {
 	if raw.Provides != nil {
 		m.Provides = *raw.Provides
 	}
+	if raw.Permissions != nil {
+		m.Permissions = *raw.Permissions
+	}
 	for serviceName, service := range m.Services {
 		if serviceName == "" {
 			return fmt.Errorf("manifest: service name cannot be empty")
@@ -326,7 +332,7 @@ func rejectUnknownManifestFields(value *yaml.Node) error {
 		"type": {}, "description": {}, "integration_docs_url": {}, "screenshots": {},
 		"arch": {}, "capabilities": {}, "dependencies": {}, "settings": {},
 		"models": {}, "services": {}, "primary_service": {}, "container_port": {}, "endpoints": {},
-		"provides": {},
+		"provides": {}, "permissions": {},
 	}); err != nil {
 		return err
 	}
@@ -359,6 +365,26 @@ func rejectUnknownManifestFields(value *yaml.Node) error {
 			for _, provider := range mappingValues(pair.value) {
 				if err := rejectMappingKeys(provider, map[string]struct{}{"name": {}, "description": {}, "endpoint": {}, "path": {}}); err != nil {
 					return err
+				}
+			}
+		case "permissions":
+			if err := rejectMappingKeys(pair.value, map[string]struct{}{"directory": {}, "items": {}, "roles": {}}); err != nil {
+				return err
+			}
+			for _, permissionPair := range mappingPairs(pair.value) {
+				switch permissionPair.key {
+				case "items":
+					for _, item := range sequenceItems(permissionPair.value) {
+						if err := rejectMappingKeys(item, map[string]struct{}{"key": {}, "name": {}, "description": {}, "data_scope": {}}); err != nil {
+							return err
+						}
+					}
+				case "roles":
+					for _, role := range sequenceItems(permissionPair.value) {
+						if err := rejectMappingKeys(role, map[string]struct{}{"key": {}, "name": {}, "description": {}, "permissions": {}, "grant_on_enable": {}}); err != nil {
+							return err
+						}
+					}
 				}
 			}
 		case "services":
@@ -505,6 +531,9 @@ func (m *Manifest) validateIdentity() error {
 		return err
 	}
 	if err := validateProvides(m.Type, m.Services, m.Provides); err != nil {
+		return err
+	}
+	if err := validatePermissions(m.Permissions); err != nil {
 		return err
 	}
 	m.Capabilities = capabilities

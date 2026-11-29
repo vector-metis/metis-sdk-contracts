@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.11
+
+- manifest 增加 `permissions`：应用功能权限点（可声明数据范围）、预置角色（`grant_on_enable`）和组织目录访问 `directory`（ADR-0094）。
+- 增加 `ParsePrincipal`、`ValidExceptPrincipal`、`Can`、`Scope`、`ScopeAllows`、`GrantMatches`、`HighestLevel` 及所有 SDK 共用的 `fixtures/access.json`。
+- 运行时 proto 同步应用权限查询、组织目录、负责人链、主体解析和目录变更事件接口；`AppUser` 增加组织、用户组和职务。
+- 浏览器 SDK 类型增加 `ui.pickPrincipals`、`ui.editGrants`、`ui.openPermissionSettings`、`access`、判断函数和 `directory`。
+
 ## 0.1.10
 
 - Web HTTP endpoint 增加 `standalone`：声明后浏览器直接打开应用链接不再跳转回 Workspace；Service 应用声明时拒绝。

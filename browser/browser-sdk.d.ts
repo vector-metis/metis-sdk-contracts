@@ -42,6 +42,20 @@ export interface MetisIdentityToken {
   nonce: string;
 }
 
+/* 应用权限与组织目录（ADR-0094）。浏览器端结果只用于界面显示，后端必须用后端 SDK 重新判断。 */
+export type MetisPrincipalType = "user" | "org" | "group" | "tenant";
+/** 选中的主体：user:N、org:N、org:N/*、group:N 或 tenant。 */
+export interface MetisPickedPrincipal { principal: string; type: MetisPrincipalType; id: string; name: string; includeChildren?: boolean; }
+/** 一条数据授权；expiresAt 是 RFC 3339 时间。 */
+export interface MetisDataGrant { principal: string; level: string; except?: string[]; expiresAt?: string; }
+export interface MetisDataScope { all: boolean; self: boolean; orgIds: string[]; allExceptOrgIds: string[]; }
+export interface MetisAppAccess {
+  userId: string; tenantId: string; permissions: string[];
+  scopes: Record<string, MetisDataScope>; principals: string[]; revision: string;
+}
+export interface MetisDirectoryEntry { principal: string; type: string; id: string; name: string; description: string; }
+export interface MetisPrincipalDescription { principal: string; valid: boolean; type?: string; id?: string; name?: string; includeChildren?: boolean; }
+
 /** 宿主生命周期事件名。 */
 export type MetisEventName = "context.changed" | "route.changed" | "sidebar.visibility.changed" | "platform.auth.required";
 
@@ -57,6 +71,32 @@ export interface MetisBrowserSDK {
   ui: {
     sidebar: { hide(): Promise<void>; show(): Promise<void> };
     toast: { show(options: MetisToastOptions): Promise<void> };
+    /**
+     * 打开平台选人弹窗（Workspace 内外均可用），只返回数据，不保存。需要 manifest 声明 permissions.directory。
+     * 失败时 error.reason 为 CANCELLED、CAPABILITY_UNAVAILABLE 或 INVALID_ARGUMENT。
+     */
+    pickPrincipals(options?: { title?: string; description?: string; types?: MetisPrincipalType[]; multiple?: boolean; selected?: string[] }): Promise<MetisPickedPrincipal[]>;
+    /** 打开数据授权编辑弹窗；levels 从低到高，maxLevel 是当前用户的委派上限。返回完整的新列表和显示名。 */
+    editGrants(options: {
+      title?: string; description?: string; levels: { key: string; name: string }[];
+      grants?: MetisDataGrant[]; types?: MetisPrincipalType[]; maxLevel?: string;
+    }): Promise<{ grants: MetisDataGrant[]; names: Record<string, string> }>;
+    /** 在新标签页打开本应用的功能权限管理页；失败时 error.reason 为 POPUP_BLOCKED。 */
+    openPermissionSettings(): Promise<void>;
+  };
+  /** 当前用户在本应用的权限。 */
+  access(): Promise<MetisAppAccess>;
+  /** 判断函数与后端 SDK 一致，由 fixtures/access.json 固定。 */
+  can(access: MetisAppAccess, key: string): boolean;
+  scope(access: MetisAppAccess, key: string): MetisDataScope;
+  scopeAllows(scope: MetisDataScope, ownerUserId: string | null | undefined, ownerOrgId: string | null | undefined, userId: string): boolean;
+  grantMatches(grant: MetisDataGrant, principals: string[], now?: string | number | Date): boolean;
+  highestLevel(grants: MetisDataGrant[], principals: string[], levels: string[], now?: string | number | Date): string;
+  /** 组织目录（需要目录访问，Workspace 内外均可用）。 */
+  directory: {
+    organizations(): Promise<{ id: string; parentId: string; name: string; leads: { userId: string; name: string }[] }[]>;
+    search(q: string, types?: ("user" | "org" | "group")[]): Promise<MetisDirectoryEntry[]>;
+    describe(principals: string[]): Promise<Record<string, MetisPrincipalDescription>>;
   };
   on(name: MetisEventName, callback: (value: unknown) => void): () => void;
   /** 平台登录，外壳内外都可用；必须在用户操作中调用。 */
