@@ -6,6 +6,7 @@ package metis.platform.v1;
 import "buf/validate/validate.proto";
 import "google/api/annotations.proto";
 import "google/api/httpbody.proto";
+import "google/protobuf/struct.proto";
 
 option go_package = "github.com/vector-metis/metis-sdk-contracts/gen/metis/platform/v1;platformv1";
 
@@ -63,6 +64,8 @@ message RuntimeContext {
   string source_app_id = 6;
   // 平台确认的调用主体类型。
   RuntimeActorType actor_type = 7;
+  // 当前安装快照的版本；纯应用调用也会返回。
+  string version = 8;
 }
 
 // ListRuntimeDependenciesRequest 指定需要解析直接依赖的 source app。
@@ -103,6 +106,16 @@ message RuntimeDependency {
   bool available = 5;
   // Web 应用的同源入口根路径；Service 应用恒为空。
   string web_base_path = 6;
+  // source manifest 中的原始 SemVer 约束。
+  string requested_version = 7;
+  // 平台安装时锁定的具体版本；不可用可选依赖为空。
+  string resolved_version = 8;
+  // 平台安装时锁定的 MPK SHA-256；不可用可选依赖为空。
+  string package_sha256 = 9;
+  // true 表示 source manifest 直接声明；false 表示传递依赖快照。
+  bool direct = 10;
+  // 可选依赖未解析或当前不可用时的诊断原因；成功时为空。
+  string resolution_error = 11;
 }
 
 // ListRuntimeDependenciesResponse 返回 source manifest 中按声明顺序排列的直接依赖。
@@ -125,6 +138,280 @@ message RuntimeDependencyEndpoint {
   int32 port = 5;
   // true 表示 Agent、安装期望态和 Master listener 当前均可用。
   bool available = 6;
+}
+
+// GetRuntimeConfigRequest 读取当前应用当前 service 的统一运行配置。
+// 应用 ID 和 service 名称来自应用令牌及 X-Metis-Service 请求头，不由请求正文提供。
+message GetRuntimeConfigRequest {}
+
+// RuntimeSetting 是当前 service 可读取的一个 setting。
+message RuntimeSetting {
+  string type = 1;
+  bool required = 2;
+  string value = 3;
+}
+
+// RuntimeModel 是当前 service 可安全读取的模型插槽运行时投影。
+// API key、供应商凭据和内部管理地址不属于此消息。
+message RuntimeModel {
+  // 完整插槽名称，例如 llm.0、embedding.0 或 rerank.0。
+  string slot = 1;
+  // 插槽类型：llm、embedding 或 rerank。
+  string slot_type = 2;
+  // 插槽在类型中的数字序号。
+  int32 slot_index = 3;
+  // manifest 中声明的透传接口类型。
+  string interface = 4;
+  // 应用容器可以访问的模型网关地址；不含密钥。
+  string endpoint = 5;
+  // 平台稳定网关模型别名。
+  string model = 6;
+  // 模型展示名称；没有登记时为空。
+  string display_name = 7;
+  // 平台托管的图标地址；没有图标时为空。
+  string icon_url = 8;
+  // 模型描述；没有登记时为空。
+  string description = 9;
+  // 模型能力标签，例如 vision、thinking、tools。
+  repeated string traits = 10;
+  // 是否支持多模态视觉输入。
+  bool supports_vision = 11;
+  // 是否支持思考能力。
+  bool supports_thinking = 12;
+  // 是否支持工具调用。
+  bool supports_tools = 13;
+  // 上下文窗口 token 数；未知时为 0。
+  int64 context_window = 14;
+  // 最大输入 token 数；未知时为 0。
+  int64 max_input_tokens = 15;
+  // 最大输出 token 数；未知时为 0。
+  int64 max_output_tokens = 16;
+  // Embedding 向量维度；非 embedding 或未知时为 0。
+  int64 dimensions = 17;
+  // active、inactive 或 unknown。
+  string activity = 18;
+  // unknown、idle、normal、busy 或 unavailable。
+  string busy_level = 19;
+  // 元数据最后更新时间；未知时为空。
+  string updated_at = 20;
+  // manifest 已声明该 slot；运行配置只返回 true 的 slot。
+  bool declared = 21;
+  // true 表示当前 slot 已绑定网关模型。
+  bool bound = 22;
+  // available、unbound 或 unavailable。
+  string status = 23;
+  // 模型图标的系统文件 ID；没有图标时为 0。
+  int64 icon_file_id = 24;
+  // 是否支持音频输入。
+  bool supports_audio = 25;
+  // 是否支持图片输入。
+  bool supports_image_input = 26;
+  // 是否支持通用多模态输入。
+  bool supports_multimodal = 27;
+}
+
+// RuntimeApplicationConfig 标识生成配置快照的应用安装与 service。
+message RuntimeApplicationConfig {
+  string app_id = 1;
+  int64 installation_id = 2;
+  string service = 3;
+  string version = 4;
+}
+
+// RuntimeConfig 是按 service 投影的统一平台运行配置。
+message RuntimeConfig {
+  map<string, RuntimeSetting> settings = 1;
+  map<string, RuntimeModel> models = 2;
+  google.protobuf.Struct storage = 3;
+  google.protobuf.Struct tenant = 4;
+  google.protobuf.Struct features = 5;
+}
+
+// RuntimeConfigResponse 返回一个 revision 一致的运行配置快照。
+message RuntimeConfigResponse {
+  int32 schema_version = 1;
+  int64 revision = 2;
+  string updated_at = 3;
+  RuntimeApplicationConfig application = 4;
+  RuntimeConfig config = 5;
+}
+
+// RuntimeSkillFile 是 Skill 文件清单中的非敏感元数据；正文按需读取。
+message RuntimeSkillFile {
+  // 文件在 Skill 包中的规范化路径。
+  string path = 1;
+  // 文件大小，ProtoJSON 中按字符串传输以保持跨语言精度。
+  int64 size = 2;
+  // 文件内容的 SHA-256 小写十六进制摘要。
+  string sha256 = 3;
+  // 平台推断的媒体类型。
+  string media_type = 4;
+}
+
+// RuntimePackMember 是专家版本里的一个成员；成员文件在 skills/<slug>/ 下，通过 ReadRuntimePackFile 读取。
+message RuntimePackMember {
+  // 成员在专家里的目录名。
+  string slug = 1;
+  // 成员入口文件（SKILL.md）的完整路径；成员没有 SKILL.md 时为空。
+  string entry = 2;
+  // 成员显示名和简介，取自成员 SKILL.md，可能为空。
+  string name = 3;
+  string description = 4;
+}
+
+// RuntimeCapability 是当前应用和 service 可见的 MCP/Skill/专家运行时投影。
+message RuntimeCapability {
+  // 平台目录主键；ProtoJSON 中按字符串传输。
+  int64 id = 1;
+  // 能力类型：mcp、skill 或 pack（专家）。
+  string kind = 2;
+  // 平台内稳定 key，例如 app:demo/mcp 或 app:demo/skill。
+  string key = 3;
+  // 展示名称。
+  string name = 4;
+  // 展示描述。
+  string description = 5;
+  // 来源：application、external、store 或 openapi。
+  string source = 6;
+  // 应用或 Skill 当前版本；外部 MCP 可能为空。
+  string version = 7;
+  // Skill 包或 MCP 修订摘要。
+  string digest = 8;
+  // MCP 网关 endpoint；Skill 为空。
+  string endpoint = 9;
+  // MCP path；Skill 为空。
+  string path = 10;
+  // MCP 传输类型。
+  string transport = 11;
+  // MCP 协议版本。
+  string protocol_version = 12;
+  // 作用范围：platform 或 tenant。
+  string scope = 13;
+  // 是否需要额外授权。
+  bool restricted = 14;
+  // active、pending_review、unavailable 等治理状态。
+  string status = 15;
+  // Skill 当前启用版本的文件清单；MCP 为空。
+  repeated RuntimeSkillFile files = 16;
+  // 专家的编排说明路径；仅 pack 有值。
+  string entry = 17;
+  // 专家的成员列表；仅 pack 有值。专家不返回完整文件清单，按成员入口路径读取即可。
+  repeated RuntimePackMember members = 18;
+}
+
+// ListRuntimeCapabilitiesRequest 列出当前 service 可见的 MCP/Skill。
+message ListRuntimeCapabilitiesRequest {
+  // 必须与应用令牌中的 source app 一致。
+  string app_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 200}];
+}
+
+// ListRuntimeCapabilitiesResponse 返回按目录稳定顺序排列的能力投影。
+message ListRuntimeCapabilitiesResponse {
+  repeated RuntimeCapability capabilities = 1;
+}
+
+// ReadRuntimeSkillFileRequest 读取当前可见 Skill 的一个清单文件。
+message ReadRuntimeSkillFileRequest {
+  // 必须与应用令牌中的 source app 一致。
+  string app_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 200}];
+  // Skill 的稳定 key。
+  string skill_key = 2 [(buf.validate.field).string = {min_len: 1, max_len: 300}];
+  // 清单中的相对路径或完整路径。
+  string path = 3 [(buf.validate.field).string = {min_len: 1, max_len: 1024}];
+}
+
+// RuntimeSkillFileResponse 返回文件元数据和正文。
+message RuntimeSkillFileResponse {
+  RuntimeSkillFile file = 1;
+  bytes body = 2;
+}
+
+// ReadRuntimePackFileRequest 读取当前可见专家的一个文件。
+message ReadRuntimePackFileRequest {
+  // 必须与应用令牌中的 source app 一致。
+  string app_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 200}];
+  // 专家的稳定 key。
+  string pack_key = 2 [(buf.validate.field).string = {min_len: 1, max_len: 300}];
+  // 专家内的完整路径，例如编排说明或 skills/<成员>/SKILL.md。
+  string path = 3 [(buf.validate.field).string = {min_len: 1, max_len: 1024}];
+}
+
+// IssueAppIdentityTokenRequest 由已登录用户的浏览器为一个 Web 应用申请身份令牌。
+message IssueAppIdentityTokenRequest {
+  // app_id 是令牌受众应用。
+  string app_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 200}];
+  // nonce 原样写入令牌，供应用后端防重放比对。
+  string nonce = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+}
+
+// AppIdentityToken 是签名身份令牌及其过期时间。
+message AppIdentityToken {
+  // token 是 EdDSA 签名的 JWT，typ 为 metis-app-identity+jwt。
+  string token = 1;
+  // expires_at 是 RFC 3339 UTC 过期时间。
+  string expires_at = 2;
+}
+
+// VerifyAppIdentityTokenRequest 由应用后端用自身应用令牌校验身份令牌。
+message VerifyAppIdentityTokenRequest {
+  // app_id 必须与应用令牌和令牌受众一致。
+  string app_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 200}];
+  // token 是浏览器 SDK 取得的身份令牌。
+  string token = 2 [(buf.validate.field).string = {min_len: 1, max_len: 8192}];
+}
+
+// AppIdentityClaims 是校验通过的身份令牌内容。
+message AppIdentityClaims {
+  // 平台用户 ID。
+  int64 user_id = 1;
+  // 签发时的当前租户 ID。
+  int64 tenant_id = 2;
+  // 用户在该租户内的角色。
+  string role = 3;
+  // 用户显示名，可能为空。
+  string name = 4;
+  // 用户邮箱，可能为空。
+  string email = 5;
+  // 申请令牌时传入的 nonce。
+  string nonce = 6;
+  // RFC 3339 UTC 签发时间。
+  string issued_at = 7;
+  // RFC 3339 UTC 过期时间。
+  string expires_at = 8;
+  // 令牌唯一 ID。
+  string token_id = 9;
+}
+
+// GetAppUserRequest 由应用后端读取一个可使用本应用的用户资料。
+message GetAppUserRequest {
+  // app_id 必须与应用令牌一致。
+  string app_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 200}];
+  // 平台用户 ID，通常来自身份令牌的 user_id。
+  int64 user_id = 2 [(buf.validate.field).int64 = {gt: 0}];
+  // 用户所在租户 ID；角色按该租户返回，用户必须在该租户中可使用本应用。
+  int64 tenant_id = 3 [(buf.validate.field).int64 = {gt: 0}];
+}
+
+// AppUser 是平台用户的当前资料和其在指定租户中的角色。
+message AppUser {
+  // 平台用户 ID。
+  int64 user_id = 1;
+  // 请求指定的租户 ID。
+  int64 tenant_id = 2;
+  // 用户在该租户内的角色。
+  string role = 3;
+  // 显示名。
+  string name = 4;
+  // 邮箱，可能为空。
+  string email = 5;
+  // 头像地址，可能为空；相对地址以平台地址为基准。
+  string avatar_url = 6;
+  // 手机号，可能为空。
+  string phone = 7;
+  // 部门，可能为空。
+  string department = 8;
+  // 工号，可能为空。
+  string employee_number = 9;
 }
 
 // GetBrowserSDKRequest 是读取平台内置浏览器 SDK 的空请求。
@@ -153,6 +440,41 @@ service RuntimeService {
   // GetRuntimeDependencyEndpoint 返回 Service 依赖的一个 Master 代理地址。
   rpc GetRuntimeDependencyEndpoint(GetRuntimeDependencyEndpointRequest) returns (RuntimeDependencyEndpoint) {
     option (google.api.http) = {get: "/api/runtime/v1/apps/{app_id}/dependencies/{selector}/endpoints/{endpoint_name}"};
+  }
+
+  // GetRuntimeConfig 返回当前 service 声明的 settings、模型和其它平台运行配置。
+  rpc GetRuntimeConfig(GetRuntimeConfigRequest) returns (RuntimeConfigResponse) {
+    option (google.api.http) = {get: "/api/runtime/v1/config"};
+  }
+
+  // ListRuntimeCapabilities 返回当前 service 可见的 MCP 和 Skill 目录。
+  rpc ListRuntimeCapabilities(ListRuntimeCapabilitiesRequest) returns (ListRuntimeCapabilitiesResponse) {
+    option (google.api.http) = {get: "/api/runtime/v1/capabilities"};
+  }
+
+  // ReadRuntimeSkillFile 按摘要清单读取当前启用 Skill 的文件正文。
+  rpc ReadRuntimeSkillFile(ReadRuntimeSkillFileRequest) returns (RuntimeSkillFileResponse) {
+    option (google.api.http) = {get: "/api/runtime/v1/skill-files"};
+  }
+
+  // ReadRuntimePackFile 读取当前启用专家的一个文件正文。
+  rpc ReadRuntimePackFile(ReadRuntimePackFileRequest) returns (RuntimeSkillFileResponse) {
+    option (google.api.http) = {get: "/api/runtime/v1/pack-files"};
+  }
+
+  // IssueAppIdentityToken 用当前平台用户会话为应用签发 5 分钟有效的身份令牌。
+  rpc IssueAppIdentityToken(IssueAppIdentityTokenRequest) returns (AppIdentityToken) {
+    option (google.api.http) = {post: "/api/runtime/v1/apps/{app_id}/identity-token", body: "*"};
+  }
+
+  // VerifyAppIdentityToken 用应用令牌校验发给本应用的身份令牌并返回其内容。
+  rpc VerifyAppIdentityToken(VerifyAppIdentityTokenRequest) returns (AppIdentityClaims) {
+    option (google.api.http) = {post: "/api/runtime/v1/apps/{app_id}/identity-token/verify", body: "*"};
+  }
+
+  // GetAppUser 返回可使用本应用的用户当前资料；只接受本应用的应用令牌。
+  rpc GetAppUser(GetAppUserRequest) returns (AppUser) {
+    option (google.api.http) = {get: "/api/runtime/v1/apps/{app_id}/users/{user_id}"};
   }
 
   // GetBrowserSDK 返回平台当前版本的浏览器运行时实现。

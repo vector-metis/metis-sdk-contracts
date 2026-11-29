@@ -59,6 +59,9 @@ type ServiceEndpoint struct {
 	// PublicPaths 是无需平台登录和应用授权即可访问的应用内 HTTP 路径前缀。
 	// 空列表保持默认平台鉴权；根路径 / 表示整个应用入口公开。
 	PublicPaths []string `yaml:"public_paths,omitempty" json:"publicPaths,omitempty"`
+	// Standalone 表示应用页面可以脱离 Workspace 外壳在浏览器中直接打开。
+	// 默认 false：浏览器直接打开应用链接时平台跳转回 Workspace；平台鉴权不受影响。
+	Standalone bool `yaml:"standalone,omitempty" json:"standalone,omitempty"`
 }
 
 // EnvironmentSource 描述 service 环境变量的唯一来源。
@@ -367,7 +370,7 @@ func rejectUnknownManifestFields(value *yaml.Node) error {
 					switch servicePair.key {
 					case "endpoints":
 						for _, endpoint := range sequenceItems(servicePair.value) {
-							if err := rejectMappingKeys(endpoint, map[string]struct{}{"name": {}, "service": {}, "protocol": {}, "container_port": {}, "public_paths": {}}); err != nil {
+							if err := rejectMappingKeys(endpoint, map[string]struct{}{"name": {}, "service": {}, "protocol": {}, "container_port": {}, "public_paths": {}, "standalone": {}}); err != nil {
 								return err
 							}
 						}
@@ -678,6 +681,9 @@ func validateServiceManifestEndpoints(services map[string]ManifestService) error
 		for _, endpoint := range declaration.Endpoints {
 			if len(endpoint.PublicPaths) > 0 {
 				return withGateRule("MPK-MANIFEST-ENDPOINT", fmt.Errorf("manifest: endpoint %q public_paths is only supported by a web http endpoint", endpoint.Name))
+			}
+			if endpoint.Standalone {
+				return withGateRule("MPK-MANIFEST-ENDPOINT", fmt.Errorf("manifest: endpoint %q standalone is only supported by a web http endpoint", endpoint.Name))
 			}
 			if endpoint.Service != "" && endpoint.Service != serviceName {
 				return withGateRule("MPK-MANIFEST-ENDPOINT", fmt.Errorf("manifest: endpoint %q must belong to its declaring service %q", endpoint.Name, serviceName))

@@ -507,3 +507,42 @@ services:
 		t.Fatalf("embedding.0 dimensions = %d, want 1536", emb0.Dimensions)
 	}
 }
+
+// TestManifestStandaloneOnlyForWebEndpoint 验证 standalone 默认关闭、Web HTTP endpoint 可声明，
+// Service 应用声明时被拒绝。
+func TestManifestStandaloneOnlyForWebEndpoint(t *testing.T) {
+	manifest := func(kind, protocol, extra string) []byte {
+		return []byte(`schema_version: 1
+id: standalone-app-a7x2m
+version: 1.0.0
+display_name: Standalone App
+type: ` + kind + `
+arch: [amd64]
+dependencies: []
+services:
+  web:
+    lifecycle: {restart: unless-stopped}
+    endpoints:
+      - name: web
+        protocol: ` + protocol + `
+        container_port: 8080` + extra + "\n")
+	}
+	parse := func(data []byte) (Manifest, error) {
+		var parsed Manifest
+		if err := yaml.Unmarshal(data, &parsed); err != nil {
+			return parsed, err
+		}
+		return parsed, parsed.validateIdentity()
+	}
+	parsed, err := parse(manifest("web", "http", ""))
+	if err != nil || parsed.Services["web"].Endpoints[0].Standalone {
+		t.Fatalf("default standalone = %v, err = %v", parsed.Services["web"].Endpoints[0].Standalone, err)
+	}
+	parsed, err = parse(manifest("web", "http", "\n        standalone: true"))
+	if err != nil || !parsed.Services["web"].Endpoints[0].Standalone {
+		t.Fatalf("declared standalone = %v, err = %v", parsed.Services["web"].Endpoints[0].Standalone, err)
+	}
+	if _, err = parse(manifest("service", "tcp", "\n        standalone: true")); err == nil || !strings.Contains(err.Error(), "standalone") {
+		t.Fatalf("service standalone error = %v", err)
+	}
+}

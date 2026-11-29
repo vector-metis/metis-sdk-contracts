@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.10
+
+- Web HTTP endpoint 增加 `standalone`：声明后浏览器直接打开应用链接不再跳转回 Workspace；Service 应用声明时拒绝。
+- 运行时 proto 同步平台当前接口，新增应用身份令牌签发、校验和应用用户读取。
+- 浏览器 SDK 类型补齐版本、依赖解析字段、`ui`、`on` 和 `auth.login`。
+
 ## Unreleased
 
 - Settings now require an explicit `default`; empty defaults remain representable
