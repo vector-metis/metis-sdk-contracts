@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.12
+
+- 浏览器 SDK 类型增加 `ui.openPopup` 与 `popup.isPopup`/`data`/`close`/`cancel`（ADR-0095）：以同源弹出窗口打开应用自己的页面并交换数据；说明应用独立打开时选人与授权弹窗为弹出窗口，可能返回 `POPUP_BLOCKED`。
+
 ## 0.1.11
 
 - manifest 增加 `permissions`：应用功能权限点（可声明数据范围）、预置角色（`grant_on_enable`）和组织目录访问 `directory`（ADR-0094）。

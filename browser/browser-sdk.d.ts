@@ -72,8 +72,9 @@ export interface MetisBrowserSDK {
     sidebar: { hide(): Promise<void>; show(): Promise<void> };
     toast: { show(options: MetisToastOptions): Promise<void> };
     /**
-     * 打开平台选人弹窗（Workspace 内外均可用），只返回数据，不保存。需要 manifest 声明 permissions.directory。
-     * 失败时 error.reason 为 CANCELLED、CAPABILITY_UNAVAILABLE 或 INVALID_ARGUMENT。
+     * 打开平台选人弹窗，只返回数据，不保存。需要 manifest 声明 permissions.directory。
+     * Workspace 内为覆盖层，应用独立打开时为弹出窗口（须在用户点击时调用，ADR-0095）。
+     * 失败时 error.reason 为 CANCELLED、CAPABILITY_UNAVAILABLE、INVALID_ARGUMENT 或 POPUP_BLOCKED。
      */
     pickPrincipals(options?: { title?: string; description?: string; types?: MetisPrincipalType[]; multiple?: boolean; selected?: string[] }): Promise<MetisPickedPrincipal[]>;
     /** 打开数据授权编辑弹窗；levels 从低到高，maxLevel 是当前用户的委派上限。返回完整的新列表和显示名。 */
@@ -83,6 +84,19 @@ export interface MetisBrowserSDK {
     }): Promise<{ grants: MetisDataGrant[]; names: Record<string, string> }>;
     /** 在新标签页打开本应用的功能权限管理页；失败时 error.reason 为 POPUP_BLOCKED。 */
     openPermissionSettings(): Promise<void>;
+    /**
+     * 以同源弹出窗口打开本应用自己的页面（ADR-0095），返回该页面 popup.close 的结果。必须在用户点击时调用。
+     * path 为应用内相对路径；data 与结果须可 JSON 序列化；width 320–1600、height 240–1200（默认 720 × 640）。
+     * 失败时 error.reason 为 CANCELLED、POPUP_BLOCKED 或 INVALID_ARGUMENT。
+     */
+    openPopup<T = unknown>(options: { path: string; data?: unknown; width?: number; height?: number }): Promise<T>;
+  };
+  /** 供 openPopup 打开的页面使用：读取数据、返回结果或取消。 */
+  popup: {
+    isPopup(): boolean;
+    data<T = unknown>(): Promise<T>;
+    close(result?: unknown): Promise<void>;
+    cancel(): Promise<void>;
   };
   /** 当前用户在本应用的权限。 */
   access(): Promise<MetisAppAccess>;
