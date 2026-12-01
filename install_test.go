@@ -522,17 +522,18 @@ dependencies: []
 models:
   llm.0:
     interface: openai.chat.completions
-  llm.1:
-    interface: openai.chat.completions
+  stt.0:
+    interface: openai.audio.transcriptions
+    required: false
 services:
   web:
     endpoints: [{name: web, protocol: http, container_port: 8080}]
     environment:
       OPTIONAL_MODEL:
-        value: "${METIS_LLM_1_MODEL}"
+        value: "${METIS_STT_0_MODEL}"
     capabilities:
       model-gateway:
-        slots: [llm.0, llm.1]
+        slots: [llm.0, stt.0]
 `)
 		files["compose.amd64.yaml"] = []byte(`services:
   web:
@@ -550,7 +551,7 @@ services:
 			"METIS_PLATFORM_ENDPOINT": "http://metis.internal",
 			"METIS_APP_TOKEN":         "token",
 		},
-		// 仅绑定必选主槽 llm.0，未绑定可选备选槽 llm.1
+		// 仅绑定必选主槽 llm.0，未绑定可选备选槽 stt.0
 		ModelBindings: map[string]contract.ModelSlotBinding{
 			"llm.0": {
 				Endpoint: "http://gateway/v1",
@@ -568,9 +569,9 @@ services:
 	if !strings.Contains(rendered, "METIS_LLM_0_ENDPOINT: http://gateway/v1") {
 		t.Fatalf("rendered compose missing llm.0 env:\n%s", rendered)
 	}
-	// llm.1 未绑定，不应该被注入到容器环境
-	if strings.Contains(rendered, "METIS_LLM_1_ENDPOINT") {
-		t.Fatalf("rendered compose should not inject METIS_LLM_1_ENDPOINT:\n%s", rendered)
+	// stt.0 未绑定，不应该被注入到容器环境
+	if strings.Contains(rendered, "METIS_STT_0_ENDPOINT") {
+		t.Fatalf("rendered compose should not inject METIS_STT_0_ENDPOINT:\n%s", rendered)
 	}
 	// Compose 中的显式占位符展开为空字符串
 	if !strings.Contains(rendered, "OPTIONAL_MODEL: \"\"") && !strings.Contains(rendered, "OPTIONAL_MODEL: ''") {

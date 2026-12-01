@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-var modelPlaceholderPattern = regexp.MustCompile(`^METIS_(LLM|EMBEDDING|RERANK)_(\d+)_([A-Z0-9_]+)$`)
+var modelPlaceholderPattern = regexp.MustCompile(`^METIS_([A-Z]+)_(\d+)_([A-Z0-9_]+)$`)
 
 // parseModelPlaceholder 解析模型插槽占位符，区分调用三元组和类型化卡片参数。
 func parseModelPlaceholder(name string) (modelType, index, suffix string, ok bool) {
@@ -13,7 +13,11 @@ func parseModelPlaceholder(name string) (modelType, index, suffix string, ok boo
 	if match == nil {
 		return "", "", "", false
 	}
-	return strings.ToLower(match[1]), match[2], match[3], true
+	modelType = strings.ToLower(match[1])
+	if _, supported := ModelInterfaces[modelType]; !supported {
+		return "", "", "", false
+	}
+	return modelType, match[2], match[3], true
 }
 
 func hasCapability(manifest Manifest, capability string) bool {

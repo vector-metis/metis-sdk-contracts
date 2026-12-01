@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.14
+
+- 修复安装计划中新增模型槽位的环境变量解析，例如 `METIS_STT_0_MODEL`。
+
 ## 0.1.13
 
 - 同步平台模型契约：新增 `stt`、`tts`、`image`、`moderation`、`realtime` 插槽及环境变量，支持 `llm` 的 `audio` 特性。
