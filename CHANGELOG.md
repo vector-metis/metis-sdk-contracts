@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.13
+
+- 同步平台模型契约：新增 `stt`、`tts`、`image`、`moderation`、`realtime` 插槽及环境变量，支持 `llm` 的 `audio` 特性。
+
 ## 0.1.12
 
 - 浏览器 SDK 类型增加 `ui.openPopup` 与 `popup.isPopup`/`data`/`close`/`cancel`（ADR-0095）：以同源弹出窗口打开应用自己的页面并交换数据；说明应用独立打开时选人与授权弹窗为弹出窗口，可能返回 `POPUP_BLOCKED`。

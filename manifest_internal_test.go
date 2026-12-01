@@ -241,6 +241,9 @@ func TestManifestRejectsInvalidModelCapabilityDeclaration(t *testing.T) {
 		{name: "duplicate trait", models: map[string]ModelSlot{"llm.0": {Interface: "openai.chat.completions", Traits: []string{"vision", "vision"}}}, request: map[string]CapabilityRequest{"model-gateway": {Slots: []string{"llm.0"}}}, want: "duplicate trait"},
 		{name: "traits on embedding", models: map[string]ModelSlot{"embedding.0": {Interface: "openai.embeddings", Traits: []string{"vision"}}}, request: map[string]CapabilityRequest{"model-gateway": {Slots: []string{"embedding.0"}}}, want: "does not support traits"},
 		{name: "negative dimensions", models: map[string]ModelSlot{"embedding.0": {Interface: "openai.embeddings", Dimensions: -1}}, request: map[string]CapabilityRequest{"model-gateway": {Slots: []string{"embedding.0"}}}, want: "dimensions must be greater than 0"},
+		{name: "stt with responses interface", models: map[string]ModelSlot{"stt.0": {Interface: "openai.responses"}}, request: map[string]CapabilityRequest{"model-gateway": {Slots: []string{"stt.0"}}}, want: "does not support interface"},
+		{name: "traits on image", models: map[string]ModelSlot{"image.0": {Interface: "openai.images.generations", Traits: []string{"vision"}}}, request: map[string]CapabilityRequest{"model-gateway": {Slots: []string{"image.0"}}}, want: "does not support traits"},
+		{name: "video slot", models: map[string]ModelSlot{"video.0": {Interface: "openai.videos"}}, want: "invalid model slot"},
 		{name: "dimensions on llm", models: map[string]ModelSlot{"llm.0": {Interface: "openai.chat.completions", Dimensions: 1536}}, request: map[string]CapabilityRequest{"model-gateway": {Slots: []string{"llm.0"}}}, want: "does not support dimensions"},
 	}
 	for _, test := range tests {
@@ -256,6 +259,44 @@ func TestManifestRejectsInvalidModelCapabilityDeclaration(t *testing.T) {
 				t.Fatalf("validateIdentity() error = %v, want %q", err, test.want)
 			}
 		})
+	}
+}
+
+// TestManifestAcceptsStandardAudioImageModerationRealtimeSlots 验证 ADR-0097 新增的模型类型可声明并注入占位符。
+func TestManifestAcceptsStandardAudioImageModerationRealtimeSlots(t *testing.T) {
+	slots := map[string]ModelSlot{
+		"stt.0":        {Interface: "openai.audio.transcriptions"},
+		"stt.1":        {Interface: "openai.chat.completions"},
+		"tts.0":        {Interface: "openai.audio.speech"},
+		"image.0":      {Interface: "openai.images.generations"},
+		"image.1":      {Interface: "openai.images.edits"},
+		"moderation.0": {Interface: "openai.moderations"},
+		"realtime.0":   {Interface: "openai.realtime"},
+		"llm.0":        {Interface: "openai.chat.completions", Traits: []string{"audio"}},
+	}
+	names := make([]string, 0, len(slots))
+	for slot := range slots {
+		names = append(names, slot)
+	}
+	manifest := Manifest{
+		SchemaVersion: 1, ID: "media-app-a7x2m", Version: "1.0.0", DisplayName: "Media", Type: ApplicationTypeWeb,
+		Architectures: []string{ArchAMD64}, Dependencies: []Dependency{}, Models: slots,
+		Services: map[string]ManifestService{"web": {
+			Lifecycle:    ServiceLifecycle{Restart: "unless-stopped"},
+			Endpoints:    []ServiceEndpoint{{Name: "web", Service: "web", Protocol: EndpointProtocolHTTP, ContainerPort: 8080}},
+			Capabilities: map[string]CapabilityRequest{"model-gateway": {Slots: names}},
+		}},
+	}
+	if err := manifest.validateIdentity(); err != nil {
+		t.Fatalf("validateIdentity() error = %v", err)
+	}
+	for _, name := range []string{"METIS_STT_0_MODEL", "METIS_IMAGE_1_API_KEY", "METIS_MODERATION_0_ENDPOINT", "METIS_REALTIME_0_MODEL"} {
+		if !IsModelPlaceholder(name) {
+			t.Fatalf("IsModelPlaceholder(%s) = false", name)
+		}
+	}
+	if IsModelPlaceholder("METIS_VIDEO_0_MODEL") {
+		t.Fatal("video placeholder must not be a model placeholder")
 	}
 }
 

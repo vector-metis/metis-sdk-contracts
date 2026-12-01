@@ -15,7 +15,7 @@ import (
 
 var endpointNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 var manifestPlaceholderPattern = regexp.MustCompile(`\$\{([A-Z0-9_]+)\}`)
-var modelSlotPattern = regexp.MustCompile(`^(llm|embedding|rerank)\.[0-9]+$`)
+var modelSlotPattern = regexp.MustCompile(`^(llm|embedding|rerank|stt|tts|image|moderation|realtime)\.[0-9]+$`)
 var providedNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 // 支持的架构和能力名称是封闭集合，消费方用于校验、界面展示和安装兼容性判断。
@@ -133,6 +133,8 @@ var ModelTraits = map[string]struct{}{
 	"vision":   {},
 	"thinking": {},
 	"tools":    {},
+	// audio 表示对话接口接受音频输入（ADR-0097）。
+	"audio": {},
 }
 
 // IsSlotRequired 判断模型插槽是否必选。
@@ -182,6 +184,23 @@ var ModelInterfaces = map[string]map[string]struct{}{
 	},
 	"embedding": {"openai.embeddings": {}},
 	"rerank":    {"openai.rerank": {}},
+	// 语音、图片、审核与实时接口（ADR-0097）。
+	// 语音转文字可走标准转写，或经对话接口发送音频（ADR-0098），网关不在二者之间转换。
+	"stt":        {"openai.audio.transcriptions": {}, "openai.chat.completions": {}},
+	"tts":        {"openai.audio.speech": {}},
+	"image":      {"openai.images.generations": {}, "openai.images.edits": {}},
+	"moderation": {"openai.moderations": {}},
+	"realtime":   {"openai.realtime": {}},
+}
+
+// IsModelPlaceholder 判断环境占位符是否属于某个模型插槽（METIS_<类型>_<序号>_...）。
+func IsModelPlaceholder(name string) bool {
+	for modelType := range ModelInterfaces {
+		if strings.HasPrefix(name, "METIS_"+strings.ToUpper(modelType)+"_") {
+			return true
+		}
+	}
+	return false
 }
 
 // Dependency 表示 MPK 依赖的另一个应用；可选依赖安装时可缺失，必选依赖不可缺失。
@@ -996,7 +1015,7 @@ func validateServicePlaceholder(serviceName string, service ManifestService, nam
 		if _, exists := service.Capabilities["object-storage"]; !exists {
 			return fmt.Errorf("manifest: service %q uses %s without object-storage capability", serviceName, name)
 		}
-	case strings.HasPrefix(name, "METIS_LLM_"), strings.HasPrefix(name, "METIS_EMBEDDING_"), strings.HasPrefix(name, "METIS_RERANK_"):
+	case IsModelPlaceholder(name):
 		parts := strings.Split(strings.TrimPrefix(name, "METIS_"), "_")
 		if len(parts) < 3 {
 			return fmt.Errorf("manifest: service %q uses invalid model placeholder %q", serviceName, name)

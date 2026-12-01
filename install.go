@@ -96,7 +96,7 @@ type InstallPackageSummary struct {
 var (
 	installPlaceholderPattern = regexp.MustCompile(`\$\{([A-Z0-9_]+)\}`)
 	installPlaceholderName    = regexp.MustCompile(`^[A-Z0-9_]+$`)
-	slotPattern               = regexp.MustCompile(`^METIS_(LLM|EMBEDDING|RERANK)_(\d+)_(ENDPOINT|MODEL|API_KEY)$`)
+	slotPattern               = regexp.MustCompile(`^METIS_(LLM|EMBEDDING|RERANK|STT|TTS|IMAGE|MODERATION|REALTIME)_(\d+)_(ENDPOINT|MODEL|API_KEY)$`)
 )
 
 // InspectInstallPackage 完整校验 MPK，并读取 manifest 中的安装配置定义。
@@ -297,7 +297,7 @@ func modelSlots(manifest Manifest, services map[string]map[string]any) []string 
 	}
 	for _, service := range services {
 		for _, placeholder := range placeholdersInRawService(service) {
-			if !strings.HasPrefix(placeholder, "METIS_LLM_") && !strings.HasPrefix(placeholder, "METIS_EMBEDDING_") && !strings.HasPrefix(placeholder, "METIS_RERANK_") {
+			if !IsModelPlaceholder(placeholder) {
 				continue
 			}
 			match := slotPattern.FindStringSubmatch(placeholder)
@@ -445,7 +445,7 @@ func installEnvironment(manifest Manifest, definitions []Setting, services map[s
 			if _, declared := settingValues[name]; !declared {
 				return nil, nil, fmt.Errorf("mpk: undeclared placeholder %s", name)
 			}
-		case strings.HasPrefix(name, "METIS_LLM_") || strings.HasPrefix(name, "METIS_EMBEDDING_") || strings.HasPrefix(name, "METIS_RERANK_"):
+		case IsModelPlaceholder(name):
 			slotNames = append(slotNames, name)
 			continue
 		default:
@@ -584,7 +584,7 @@ func modelTraitSuffixes(modelType string) []string {
 	case "llm":
 		return []string{
 			"CONTEXT_WINDOW", "MAX_INPUT_TOKENS", "MAX_OUTPUT_TOKENS",
-			"SUPPORTS_VISION", "SUPPORTS_THINKING", "SUPPORTS_TOOLS",
+			"SUPPORTS_VISION", "SUPPORTS_THINKING", "SUPPORTS_TOOLS", "SUPPORTS_AUDIO",
 		}
 	case "embedding":
 		return []string{"MAX_INPUT_TOKENS", "DIMENSIONS", "NORMALIZED"}
